@@ -465,7 +465,12 @@ def decode_path(text: str) -> str:
 # so serve scales a picture down before it writes the file the engine reads: where the reader is the CPU (backend cuda or cpu), to at most
 # DEFAULT_MAX_PIXELS, 0.8 MP: where the measured CPU reader takes about a minute (a 1024 x 768 picture is not touched, a 1920 x 1080 screenshot is scaled to about 1190 x 670).  `inkling_image_max_mp` in the run config (or STRATA_INKLING_IMAGE_MAX_MP) sets
 # another size in megapixels, 0 turns the cap off; a value above 0 applies on every backend.
+# #7548: the card's reader has no default cap, and its time also grows faster than the picture: on one RTX 3090 24 GB (engine 0.1.71, SQ-20 v2, the GPU
+# reader; one invoice, one sample a size, reported in the issue) encoding took 0.7 s at 1.45 MP, 2.6 s at 2.3 MP, 12 s at 4.6 MP and 42 s at 6.9 MP.  No cap is set
+# for it here (a default changes only on a maintainer's measurement), but the server says so at start (gpu_uncapped_line) and names a picture
+# above GPU_NOTE_PIXELS that goes to the card at full size (gpu_picture_note), so a long wait has a reason in the log.
 DEFAULT_MAX_PIXELS = 800_000
+GPU_NOTE_PIXELS = 1_500_000
 GPU_PICTURE_BACKENDS = ("hip", "sycl", "metal")     # the old rule, kept for a config and an engine that say nothing about the reader (see picture_reader)
 
 
@@ -539,8 +544,22 @@ def cap_picture(data: bytes, max_pixels: int):
     except Exception:  # noqa: BLE001 - a picture Pillow cannot read goes on as it is: the engine says what it thinks of it
         return data, None
     note = (f"picture {w}x{h} ({w * h / 1e6:.1f} MP) scaled to {nw}x{nh} ({nw * nh / 1e6:.1f} MP) before the engine reads it "
-            f"(its picture reader runs on the CPU; inkling_image_max_mp in the run config sets the size, 0 turns this off)")
+            f"(inkling_image_max_mp in the run config sets the size, 0 turns this off)")
     return out.getvalue(), note
+
+
+def gpu_uncapped_line() -> str:
+    """#7548: the start-up line when pictures go to the engine at full size (no cap)."""
+    return ("pictures: not scaled down; the picture reader's time grows faster than the picture (measured on one RTX 3090: 0.7 s at 1.5 MP, "
+            "42 s at 6.9 MP). inkling_image_max_mp in the run config, in megapixels, sets a cap")
+
+
+def gpu_picture_note(pixels: int, cap: int, cpu_reader: bool) -> str | None:
+    """#7548: one line for a picture above GPU_NOTE_PIXELS that the card's reader gets at full size (no cap); None otherwise."""
+    if cap or cpu_reader or pixels <= GPU_NOTE_PIXELS:
+        return None
+    return (f"picture of {pixels / 1e6:.1f} MP goes to the engine at full size: its reading time grows faster than its size "
+            f"(42 s at 6.9 MP on one RTX 3090); inkling_image_max_mp in the run config sets a cap")
 
 
 # What the CPU reader costs: one picture, prompt to first token, nothing else using the CPU, owner PC (6 cores / 12 threads, Inkling SQ-10 + Vision, engine 0.1.67; measured

@@ -6136,6 +6136,9 @@ class Service:
                         print(f"[strata] {note}", flush=True)
                 if self.inkling:
                     sizes.append(inkling_kind.picture_pixels(data))
+                    big = inkling_kind.gpu_picture_note(sizes[-1], _cap, ink_cpu)      # #7548: the card's reader, no cap, a big picture
+                    if big:
+                        print(f"[strata] {big}", flush=True)
                 return data
             written = kind_mod.write_images(
                 images, lambda s: fetched[s] if s in fetched else Vision.load(s), picture, cancel)
@@ -10321,6 +10324,8 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
         if svc.inkling_image_max_px:
             print(f"[strata] pictures: scaled down to at most {svc.inkling_image_max_px / 1e6:.2f} MP before the engine reads them "
                   "(inkling_image_max_mp in the run config, in megapixels, sets another size, 0 turns it off)", flush=True)
+        else:                                           # #7548: no cap (the card's reader, or turned off): say what a big picture costs
+            print(f"[strata] {inkling_kind.gpu_uncapped_line()}", flush=True)
     if cfg.get("inkling_thinking_budget") is not None:     # Inkling-2-Mini's default thinking budget (tokens, 0 = none); else STRATA_INKLING_THINKING_BUDGET
         v = cfg["inkling_thinking_budget"]
         if isinstance(v, bool) or not isinstance(v, int) or v < 0:

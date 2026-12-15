@@ -206,3 +206,26 @@ class SilenceWatchdog(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GpuReaderNotes(unittest.TestCase):
+    """#7548: the card's reader has no default cap; the server says so at start and names a big picture that goes to it at full size."""
+
+    def test_a_big_picture_on_the_uncapped_card_reader_is_named(self):
+        note = K.gpu_picture_note(6_910_000, 0, False)
+        self.assertIn("6.9 MP", note)
+        self.assertIn("inkling_image_max_mp", note)
+
+    def test_no_note_at_or_under_the_threshold_with_a_cap_or_on_the_cpu_reader(self):
+        self.assertIsNone(K.gpu_picture_note(K.GPU_NOTE_PIXELS, 0, False))
+        self.assertIsNone(K.gpu_picture_note(800_000, 0, False))
+        self.assertIsNone(K.gpu_picture_note(6_910_000, 1_500_000, False))
+        self.assertIsNone(K.gpu_picture_note(6_910_000, 0, True))
+        self.assertIsNone(K.gpu_picture_note(0, 0, False))              # a size Pillow could not read
+
+    def test_the_start_line_names_the_setting(self):
+        self.assertIn("inkling_image_max_mp", K.gpu_uncapped_line())
+
+    def test_the_default_cap_is_unchanged(self):
+        self.assertEqual(K.DEFAULT_MAX_PIXELS, 800_000)
+        self.assertEqual(K.image_cap_pixels({"backend": "cuda", "args": ["--vision-reader", "gpu"]}, {}), 0)
