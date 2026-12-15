@@ -12417,20 +12417,25 @@ int main(int argc, char** argv) {
         return strata::core::lm_head_mix(wt, g, ss.block, stream, err) &&
                native_head.run(ss.block.mixed, d_logits, stream, err);
     };
+    // #8114: a failed allocation here comes after the session is up (the device memory read can already have failed, #5708).  Returning
+    // from main runs the destructors of that half-built session, and on Windows one of them read 0xFFFFFFFFFFFFFFFF (0xc0000005, a WER
+    // dialog, 3 of 3 on an RTX 5060 Laptop), so a clean "did not start" looked like a crash.  End here with 1 instead, as #224 does after a fault.
+    auto exit_start_failed = [](const char* what) {
+        std::fprintf(stderr, "strata generate: %s\n", what);
+        std::fflush(stdout);
+        std::fflush(stderr);
+        std::_Exit(1);
+    };
     float* d_emb = nullptr;
-    if (cudaMalloc(&d_emb, (size_t) g.n_embd * 4) != cudaSuccess) {
-        std::fprintf(stderr, "strata generate: the embedding buffer failed\n");
-        return 1;
-    }
+    if (cudaMalloc(&d_emb, (size_t) g.n_embd * 4) != cudaSuccess)
+        exit_start_failed("the embedding buffer failed");
     // **`sample_tokens` TAKES DEVICE POINTERS.**  It is a kernel launch; `logits` and `out` are both read and
     // written on the device.  Passing `logits.data()` - the host vector - faults inside the kernel and the
     // error surfaces at the NEXT synchronising call, which here was the next token's `embed_row`, reporting an
     // illegal access on a weight plane.  Nothing in the parameter names said device.
     int* d_next = nullptr;
-    if (cudaMalloc(&d_next, sizeof(int)) != cudaSuccess) {
-        std::fprintf(stderr, "strata generate: the sampler output buffer failed\n");
-        return 1;
-    }
+    if (cudaMalloc(&d_next, sizeof(int)) != cudaSuccess)
+        exit_start_failed("the sampler output buffer failed");
 
     // **`R` IS BOTH THE INPUT AND THE OUTPUT, SO THE NEW TOKEN'S EMBEDDING HAS TO REPLACE THE OLD RESIDUAL.**
     // At `pos == 0` that is `session_zero`, which is the reference's own initial condition - the embedding
